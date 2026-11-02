@@ -1,0 +1,22 @@
+===================================
+Configuration Memory information
+===================================
+File Format        BIN
+Interface          SPIX4
+Size               128M
+Start Address      0x00000000
+End Address        0x07FFFFFF
+Checksum           0x21F506A2
+Fill Value         0xFF
+
+Addr1         Addr2         Date                    File(s)                                                                   Checksum
+0x00000000    0x01BE90B7    Feb  6 15:17:25 2024    E:/workspace/14-gxjly/upgrade_flash_boot/BOOT.bin                         0x2C1A226A
+0x01BE90B8    0x0207FFFF                            ( Fill data )                                                             0x4925D8B8
+0x02080000    0x02089E94    Mar 13 16:45:36 2024    E:/workspace/14-gxjly/upgrade_flash_boot/system_10G.dtb                   0x0015EF96
+0x02089E95    0x0217FFFF                            ( Fill data )                                                             0x0F520995
+0x02180000    0x03B30B53    Mar 19 10:58:46 2024    E:/workspace/14-gxjly/upgrade_flash_boot/gen3_gte_capture.bit             0x250D3F21
+0x03B30B54    0x03FFFFFF                            ( Fill data )                                                             0x4CA7B754
+0x04000000    0x04ECA1FF    Jul 26 18:08:10 2023    E:/workspace/14-gxjly/upgrade_flash_boot/Image.bin                        0x5813E9AB
+0x04ECA200    0x051FFFFF                            ( Fill data )                                                             0x332AA200
+0x05200000    0x05A16C2C    Mar 27 18:23:08 2024    E:/workspace/14-gxjly/upgrade_flash_boot/uramdisk_vsftpd_0327.image.gz    0x44245108
+File Checksum Total                                                                                                           0xC5BFC775

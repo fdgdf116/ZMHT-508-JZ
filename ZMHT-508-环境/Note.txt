@@ -1,0 +1,23 @@
+使用vivado烧录后需要配置uboot环境变量
+
+烧录后启动一直按回车键可以进入uboot命令行
+
+之后使用下面两条指令设置环境变量，并保存
+
+指令1：
+setenv bootcmd 'sf probe 0 0 0 && mw.l 0xff0a0284 0x8000; mw.l 0xff0a0288 0x8000; mw.l 0xff0a0048 0x0 && sf read 0x10000000 0x4000000 0x1200000 && sf read 0x19000000 0x2080000 0x80000 && sf read 0x13000000 0x5200000 0x1000000 && sf read 0x1B000000 0x2180000 0x1E00000 && fpga loadb 0 0x1B000000 0x1E00000 && mw.l 0xff0a0048 0x8000 && setenv bootargs console=ttyPS0,115200n8 earlycon clk_ignore_unused cpuidle.off=1 && booti 0x10000000 0x13000000 0x19000000'
+
+指令2：
+saveenv
+
+设置完成后重启
+
+进入系统输入账户和密码root
+
+使用如下指令配置初始网络：
+ifconfig eth2 172.17.46.12 up
+配置ip可以修改，确保电脑的ip与设备二点ip在同一个网段
+
+使用升级上位机进行应用程序部分更新升级
+ZPK包名字
+14_gxjly_20240415.ZPK

@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<system>
+	<hardware>
+			<nvme_prp_size prp_size="0x20000" />
+			<sig_ssd_size_TB ssd_size="2" />
+			<channel num="8">
+				<index_0 pl_w_addr="0x100000000" ps_w_addr="0x1100000000" ddr_size="0x1E000000" unit_size="0x200000" nvme_id="0" beginGB="0" sizeGB="1800" />
+				<index_1 pl_w_addr="0x11E000000" ps_w_addr="0x111E000000" ddr_size="0x1E000000" unit_size="0x200000" nvme_id="0" beginGB="0" sizeGB="1800" />
+				<index_2 pl_w_addr="0x13C000000" ps_w_addr="0x113C000000" ddr_size="0x1E000000" unit_size="0x200000" nvme_id="0" beginGB="0" sizeGB="1800" />
+				<index_3 pl_w_addr="0x15A000000" ps_w_addr="0x115A000000" ddr_size="0x1E000000" unit_size="0x200000" nvme_id="0" beginGB="0" sizeGB="1800" />
+				<index_4 pl_w_addr="0x178000000" ps_w_addr="0x1178000000" ddr_size="0x1E000000" unit_size="0x200000" nvme_id="0" beginGB="0" sizeGB="1800" />
+				<index_5 pl_w_addr="0x196000000" ps_w_addr="0x1196000000" ddr_size="0x1E000000" unit_size="0x200000" nvme_id="0" beginGB="0" sizeGB="1800" />
+				<index_6 pl_w_addr="0x1B4000000" ps_w_addr="0x11B4000000" ddr_size="0x1E000000" unit_size="0x200000" nvme_id="0" beginGB="0" sizeGB="1800" />
+				<index_7 pl_w_addr="0x1D2000000" ps_w_addr="0x11D2000000" ddr_size="0x1E000000" unit_size="0x200000" nvme_id="0" beginGB="0" sizeGB="1800" />
+			</channel>
+
+			<replay_channel num="1">
+				<index_0 r_ddr1="0x11F0000000" r_ddr2="0x12F0000000" plddr="0x1F0000000" plddr_size="0x10000000" unit_size="0x200000"  beginGB="0" sizeGB="150" />
+			</replay_channel>
+
+			<nvme_controler num="4">
+				<index_0 nvme_addr="0xb0000000" nvme_size="0x1000" xdma_ctrl_addr="0x500000000" xdma_size="0x200000"/>					
+				<index_1 nvme_addr="0xb0010000" nvme_size="0x1000" xdma_ctrl_addr="0x520000000" xdma_size="0x200000"/>					
+				<index_2 nvme_addr="0xb0020000" nvme_size="0x1000" xdma_ctrl_addr="0x540000000" xdma_size="0x200000"/>
+				<index_3 nvme_addr="0xb0030000" nvme_size="0x1000" xdma_ctrl_addr="0x560000000" xdma_size="0x200000"/>					
+			</nvme_controler>
+			
+			<inputport_base num ="2">
+				<index_0 addr="0xa2000000" size="0x10000" />
+				<index_1 addr="0xa2010000" size="0x10000" />
+			</inputport_base>
+
+			<outputport_base num ="1">
+				<index_0 addr="0xa0000000" size="0x10000" />
+			</outputport_base>
+			
+			<pl_sys_base addr="0x82000000" size="0x10000"/>
+			
+			<cycdma num="2">
+				<index_0 w_id="0" r_id="0"/>
+				<index_1 w_id="1" r_id="1"/>
+			</cycdma>
+			
+			<input_static addr="0xa0030400" size="0x400" num = "12" />	
+	</hardware>
+</system>

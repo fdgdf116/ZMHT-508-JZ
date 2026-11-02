@@ -1,0 +1,144 @@
+SSD0:
+Init SSD[0] set_mps:7SSD[0] PCIE 
+SSD[0] (00) PCIE State: 16 
+ -> UP (after 0 sec).
+SSD[0] PCIE Link Rate: 
+Gen3 
+Link With:4
+[drive_wait_for_ready] Enter SSD[0]
+[nvme_init] Exit SSD[0] rc: 0
+SSD[0] Capability Register: 0x0
+Buffer data word 0 : KKàûe¦ 
+Buffer data word 1 : X02T  
+Buffer data word 2 : X01Q 
+Buffer data word 3 : 3704 
+Buffer data word 4 : 53   
+Buffer data word 5 :      
+Buffer data word 6 : P4M6 
+Buffer data word 7 : A002 
+Buffer data word 8 : TX3N 
+Buffer data word 9 : 8C0E 
+Buffer data word 10 : -008 
+Buffer data word 11 :      
+Buffer data word 12 :      
+Buffer data word 13 :      
+Buffer data word 14 :      
+Buffer data word 15 :      
+Buffer data word 16 : 384D 
+Buffer data word 17 : D8PJ 
+Buffer data word 18 :  
+Buffer data word 19 :  
+Buffer data word 20 :  
+Buffer data word 21 :  
+Buffer data word 22 :  
+Buffer data word 23 :  
+[nvme_init2] SSD[0] Exit rc: 0
+
+SSD1:
+Init SSD[0] set_mps:7SSD[0] PCIE 
+SSD[0] (00) PCIE State: 16 
+ -> UP (after 0 sec).
+SSD[0] PCIE Link Rate: 
+Gen3 
+Link With:4
+[drive_wait_for_ready] Enter SSD[0]
+[nvme_init] Exit SSD[0] rc: 0
+SSD[0] Capability Register: 0x0
+Buffer data word 0 : KKàûe¦ 
+Buffer data word 1 : X02T  
+Buffer data word 2 : X01Q 
+Buffer data word 3 : 3704 
+Buffer data word 4 : 79   
+Buffer data word 5 :      
+Buffer data word 6 : P4M6 
+Buffer data word 7 : A002 
+Buffer data word 8 : TX3N 
+Buffer data word 9 : 8C0E 
+Buffer data word 10 : -008 
+Buffer data word 11 :      
+Buffer data word 12 :      
+Buffer data word 13 :      
+Buffer data word 14 :      
+Buffer data word 15 :      
+Buffer data word 16 : 384D 
+Buffer data word 17 : D8PJ 
+Buffer data word 18 :  
+Buffer data word 19 :  
+Buffer data word 20 :  
+Buffer data word 21 :  
+Buffer data word 22 :  
+Buffer data word 23 :  
+[nvme_init2] SSD[0] Exit rc: 0
+
+SSD2:
+Init SSD[0] set_mps:7SSD[0] PCIE 
+SSD[0] (00) PCIE State: 16 
+ -> UP (after 0 sec).
+SSD[0] PCIE Link Rate: 
+Gen3 
+Link With:4
+[drive_wait_for_ready] Enter SSD[0]
+[nvme_init] Exit SSD[0] rc: 0
+SSD[0] Capability Register: 0x0
+Buffer data word 0 : KKàûe¦ 
+Buffer data word 1 : X02T  
+Buffer data word 2 : X01Q 
+Buffer data word 3 : 3703 
+Buffer data word 4 : 25   
+Buffer data word 5 :      
+Buffer data word 6 : P4M6 
+Buffer data word 7 : A002 
+Buffer data word 8 : TX3N 
+Buffer data word 9 : 8C0E 
+Buffer data word 10 : -008 
+Buffer data word 11 :      
+Buffer data word 12 :      
+Buffer data word 13 :      
+Buffer data word 14 :      
+Buffer data word 15 :      
+Buffer data word 16 : 384D 
+Buffer data word 17 : D8PJ 
+Buffer data word 18 :  
+Buffer data word 19 :  
+Buffer data word 20 :  
+Buffer data word 21 :  
+Buffer data word 22 :  
+Buffer data word 23 :  
+[nvme_init2] SSD[0] Exit rc: 0
+
+SSD3:
+Init SSD[0] set_mps:7SSD[0] PCIE 
+SSD[0] (00) PCIE State: 16 
+ -> UP (after 0 sec).
+SSD[0] PCIE Link Rate: 
+Gen3 
+Link With:4
+[drive_wait_for_ready] Enter SSD[0]
+[nvme_init] Exit SSD[0] rc: 0
+SSD[0] Capability Register: 0x0
+Buffer data word 0 : KKàûe¦ 
+Buffer data word 1 : X02T  
+Buffer data word 2 : X01Q 
+Buffer data word 3 : 3703 
+Buffer data word 4 : 28   
+Buffer data word 5 :      
+Buffer data word 6 : P4M6 
+Buffer data word 7 : A002 
+Buffer data word 8 : TX3N 
+Buffer data word 9 : 8C0E 
+Buffer data word 10 : -008 
+Buffer data word 11 :      
+Buffer data word 12 :      
+Buffer data word 13 :      
+Buffer data word 14 :      
+Buffer data word 15 :      
+Buffer data word 16 : 384D 
+Buffer data word 17 : D8PJ 
+Buffer data word 18 :  
+Buffer data word 19 :  
+Buffer data word 20 :  
+Buffer data word 21 :  
+Buffer data word 22 :  
+Buffer data word 23 :  
+[nvme_init2] SSD[0] Exit rc: 0
+

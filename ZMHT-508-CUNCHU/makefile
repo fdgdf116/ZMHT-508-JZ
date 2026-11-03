@@ -16,7 +16,7 @@ all: aserver aclient
 aserver: ${target} ${ctarget}
 	$(CROSS_COMPILE)g++ *.o ${path} -o aserver
 	#cp aserver /mnt/hgfs/share/
-	cp aserver /home/wang/ZMHT-Project/ZMHT-508-JZ/ZMHT-508-CUNCHU/source/zmht_508_20260716.elf
+	cp aserver /home/wang/ZMHT-Project/ZMHT-508-JZ/ZMHT-508-CUNCHU/source/zmht_508_20261103.elf
 	rm main.o
 
 aclient:

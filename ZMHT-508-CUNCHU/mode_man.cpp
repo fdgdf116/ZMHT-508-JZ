@@ -289,8 +289,17 @@ int ModeManager::StartRecord(int channel,char *file_path){
     int ret = 0;
     struct timeval tv;
     struct timezone tz;
-    char *base_temp_path = (char *)malloc(256);
-    char *temp_path = (char *)malloc(256);
+    const size_t path_buf_size = 512;
+    char *base_temp_path = (char *)malloc(path_buf_size);
+    char *record_dir = (char *)malloc(path_buf_size);
+    char *temp_path = (char *)malloc(path_buf_size);
+    if((base_temp_path == NULL) || (record_dir == NULL) || (temp_path == NULL)){
+        log("StartRecord malloc failed");
+        free(base_temp_path);
+        free(record_dir);
+        free(temp_path);
+        return -1;
+    }
     record_channel_ = (unsigned int)channel;
     /* 多个通道同时采集nvme进行一次复位 */
     for(int i=0;i<4;i++){
@@ -301,26 +310,63 @@ int ModeManager::StartRecord(int channel,char *file_path){
     gettimeofday(&tv , &tz);
     time_t tNow = tv.tv_sec;
     struct tm* tmNow = localtime(&tNow);
-    sprintf(base_temp_path,"%s%04d_%02d_%02d_%02d_%02d_%02d",file_path,tmNow->tm_year+1900,tmNow->tm_mon+1,tmNow->tm_mday,tmNow->tm_hour+8,tmNow->tm_min,tmNow->tm_sec);
-    CreateFile(DIR_TYPE,base_temp_path);
+    int path_len = snprintf(base_temp_path,path_buf_size,"%s%04d_%02d_%02d_%02d_%02d_%02d",file_path,tmNow->tm_year+1900,tmNow->tm_mon+1,tmNow->tm_mday,tmNow->tm_hour+8,tmNow->tm_min,tmNow->tm_sec);
+    if((path_len < 0) || ((size_t)path_len >= path_buf_size)){
+        log("record dir path is too long");
+        free(base_temp_path);
+        free(record_dir);
+        free(temp_path);
+        return -1;
+    }
+
+    unsigned int dir_suffix = 0;
+    struct stat dir_stat;
+    while(1){
+        if(dir_suffix == 0){
+            snprintf(record_dir,path_buf_size,"%s",base_temp_path);
+        }else{
+            snprintf(record_dir,path_buf_size,"%s_%u",base_temp_path,dir_suffix);
+        }
+
+        if(stat(record_dir,&dir_stat) != 0){
+            if(errno == ENOENT){
+                break;
+            }
+            log("stat record dir failed: %s, errno:%d",record_dir,errno);
+            free(base_temp_path);
+            free(record_dir);
+            free(temp_path);
+            return -1;
+        }
+
+        dir_suffix++;
+        if(dir_suffix >= 10000){
+            log("too many record dirs with same name: %s",base_temp_path);
+            free(base_temp_path);
+            free(record_dir);
+            free(temp_path);
+            return -1;
+        }
+    }
+    CreateFile(DIR_TYPE,record_dir);
     for(int i=0; i < record_num ; i++){
         write_fd_[i] = -1;
         if((record_channel_>>i)&1){
-            /* sprintf(temp_path,"%s/%s%d%s",base_temp_path,prefix_,i,suffix_); */
+            /* sprintf(temp_path,"%s/%s%d%s",record_dir,prefix_,i,suffix_); */
             if(prefix_ != NULL){
                 if(suffix_ != NULL){
-                    sprintf(temp_path,"%s/%s%d%s",base_temp_path,prefix_,i,suffix_);
+                    snprintf(temp_path,path_buf_size,"%s/%s%d%s",record_dir,prefix_,i,suffix_);
                 }else{
-                    sprintf(temp_path,"%s/%s%d",base_temp_path,prefix_,i);
+                    snprintf(temp_path,path_buf_size,"%s/%s%d",record_dir,prefix_,i);
                 }
             }else if(suffix_ != NULL){
                 if(prefix_ != NULL){
-                    sprintf(temp_path,"%s/%s%d%s",base_temp_path,prefix_,i,suffix_);
+                    snprintf(temp_path,path_buf_size,"%s/%s%d%s",record_dir,prefix_,i,suffix_);
                 }else{
-                    sprintf(temp_path,"%s/%d%s",base_temp_path,i,suffix_);
+                    snprintf(temp_path,path_buf_size,"%s/%d%s",record_dir,i,suffix_);
                 }
             }else{
-                sprintf(temp_path,"%s/%d",base_temp_path,i);
+                snprintf(temp_path,path_buf_size,"%s/%d",record_dir,i);
             }
             /* CreateFile(FILE_TYPE,temp_path); */
             write_fd_[i] = filesystem_open_file(temp_path,ZMFS_WRITE_FILE);
@@ -334,6 +380,8 @@ int ModeManager::StartRecord(int channel,char *file_path){
     }
     free(temp_path);
     temp_path = NULL;
+    free(record_dir);
+    record_dir = NULL;
     free(base_temp_path);
     base_temp_path = NULL;
     port_state_ |= RECORD_WORK;

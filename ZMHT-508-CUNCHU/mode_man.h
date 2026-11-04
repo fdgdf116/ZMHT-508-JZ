@@ -12,6 +12,7 @@
 #include "n_relink.h"
 #include "duart.h"
 #include "m_preview.h"
+#include <cstdint>
 
 namespace mode {
 extern "C"{
@@ -33,6 +34,13 @@ public:
     enum{CHANNEL_NUM=2,RECORD_NUM=8,REPLAY_NUM=1,TTYUL_NUM=2,NCQ_NUM=4};
     enum{NO_WORK = 0,RECORD_WORK = 0x1,REPLAY_WORK = 0x2,PREVIEW_WORK = 0x4,};
     enum{CREATE_FILE = 1,DELETE_FILE = 2,RENAME_FILE = 3,FILE_TYPE = 0xAA,DIR_TYPE = 0xBB};
+    enum{
+        FORMAT_ERR_BUSY = -1,
+        FORMAT_ERR_NVME = -2,
+        FORMAT_ERR_CLEAN = -3,
+        FORMAT_ERR_FS_INIT = -4,
+        FORMAT_ERR_SEQUENCE = -5,
+    };
     virtual ~ModeManager();
     int Init();
     void DeInit();
@@ -69,6 +77,10 @@ public:
     int execCmdUseGetline(const char *cmd, char *result_buf);
 private:
     void ReportTread(Thread *report);
+    int LoadRecordSequence();
+    int SaveRecordSequence(uint64_t next_id);
+    int ReserveNextRecordId(uint64_t *record_id);
+    int ResetRecordSequence();
     unsigned int BD_COUNT = 900*1024;
     int port_state_ = 0;
 	int prp_size_ = 0;
@@ -93,6 +105,8 @@ private:
     int record_num = 0;
     int ssd_size_ = 0;
     unsigned int replay_size_bd_req_ = 0xFFFFFFFF;
+    uint64_t next_record_id_ = 1;
+    Mutex storage_operation_mutex_;
     DECLARE_SINGLETON(ModeManager)
 };
 

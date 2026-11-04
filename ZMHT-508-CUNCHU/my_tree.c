@@ -10,6 +10,7 @@
 #include <fcntl.h>
 #include <errno.h>
 #include <string.h>
+#include <stdint.h>
 #include <dirent.h>
 #include <fcntl.h>
 #include "my_tree.h"
@@ -113,7 +114,52 @@ static void get_dirent_struct(char path[], int depth)
     return;
 }
 
+static int get_record_id_from_name(const char *name, uint64_t *record_id)
+{
+    const char *separator = strrchr(name, '_');
+    if((separator == NULL) || (record_id == NULL)){
+        return 0;
+    }
+
+    const char *number = separator + 1;
+    if(strlen(number) != 10){
+        return 0;
+    }
+    for(const char *p = number; *p != '\0'; ++p){
+        if((*p < '0') || (*p > '9')){
+            return 0;
+        }
+    }
+
+    errno = 0;
+    char *end = NULL;
+    unsigned long long value = strtoull(number, &end, 10);
+    if((errno != 0) || (end == NULL) || (*end != '\0') || (value == 0)){
+        return 0;
+    }
+
+    *record_id = (uint64_t)value;
+    return 1;
+}
+
 int compare_desc(const struct dirent **a, const struct dirent **b) {
+    uint64_t a_id = 0;
+    uint64_t b_id = 0;
+    int a_has_id = get_record_id_from_name((*a)->d_name, &a_id);
+    int b_has_id = get_record_id_from_name((*b)->d_name, &b_id);
+
+    if(a_has_id && b_has_id){
+        if(a_id > b_id){
+            return -1;
+        }
+        if(a_id < b_id){
+            return 1;
+        }
+        return 0;
+    }
+    if(a_has_id != b_has_id){
+        return a_has_id ? -1 : 1;
+    }
     return strcmp((*b)->d_name, (*a)->d_name);
 }
 

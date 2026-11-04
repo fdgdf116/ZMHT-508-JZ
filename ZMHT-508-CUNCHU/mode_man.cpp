@@ -2,18 +2,376 @@
 #include "h_fpga.h"
 #include "x_hardware.h"
 #include "x_info.h"
+#include <cerrno>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <dirent.h>
+#include <fcntl.h>
+#include <limits.h>
+#include <sys/stat.h>
+#include <unistd.h>
 #define DATA_PORT 9010
 namespace mode {
 using namespace hardware;
+
+namespace {
+
+const uint64_t kMaxRecordId = 9999999999ULL;
+const uint64_t kMaxNextRecordId = kMaxRecordId + 1;
+const char kRecordSequenceFile[] = APP_CONFIG_DIR "record_sequence.dat";
+const char kRecordSequenceBackup[] = APP_CONFIG_DIR "record_sequence_back.dat";
+
+bool IsDecimalString(const char *text)
+{
+    if((text == NULL) || (*text == '\0')){
+        return false;
+    }
+
+    for(const char *p = text; *p != '\0'; ++p){
+        if((*p < '0') || (*p > '9')){
+            return false;
+        }
+    }
+    return true;
+}
+
+bool ParseRecordIdFromName(const char *name, uint64_t *record_id)
+{
+    const char *separator = strrchr(name, '_');
+    if((separator == NULL) || (record_id == NULL)){
+        return false;
+    }
+
+    const char *number = separator + 1;
+    if((strlen(number) != 10) || !IsDecimalString(number)){
+        return false;
+    }
+
+    errno = 0;
+    char *end = NULL;
+    unsigned long long value = strtoull(number, &end, 10);
+    if((errno != 0) || (end == NULL) || (*end != '\0') || (value == 0) || (value > kMaxRecordId)){
+        return false;
+    }
+
+    *record_id = static_cast<uint64_t>(value);
+    return true;
+}
+
+bool ReadRecordSequenceFile(const char *path, uint64_t *next_id)
+{
+    FILE *fp = fopen(path, "r");
+    if(fp == NULL){
+        return false;
+    }
+
+    char magic[32] = {0};
+    unsigned long long value = 0;
+    int fields = fscanf(fp, "%31s %llu", magic, &value);
+    fclose(fp);
+    if((fields != 2) || (strcmp(magic, "RSEQ1") != 0) ||
+       (value == 0) || (value > kMaxNextRecordId)){
+        return false;
+    }
+
+    *next_id = static_cast<uint64_t>(value);
+    return true;
+}
+
+int ScanMaxRecordId(const char *path, uint64_t *max_record_id)
+{
+    DIR *dir = opendir(path);
+    if(dir == NULL){
+        return -1;
+    }
+
+    uint64_t max_id = 0;
+    struct dirent *entry = NULL;
+    while((entry = readdir(dir)) != NULL){
+        if((strcmp(entry->d_name, ".") == 0) || (strcmp(entry->d_name, "..") == 0)){
+            continue;
+        }
+
+        char full_path[PATH_MAX] = {0};
+        int len = snprintf(full_path, sizeof(full_path), "%s/%s", path, entry->d_name);
+        if((len < 0) || ((size_t)len >= sizeof(full_path))){
+            continue;
+        }
+
+        struct stat info;
+        if((lstat(full_path, &info) != 0) || !S_ISDIR(info.st_mode)){
+            continue;
+        }
+
+        uint64_t id = 0;
+        if(ParseRecordIdFromName(entry->d_name, &id) && (id > max_id)){
+            max_id = id;
+        }
+    }
+    closedir(dir);
+
+    *max_record_id = max_id;
+    return 0;
+}
+
+int WriteAll(int fd, const char *buffer, size_t size)
+{
+    size_t written = 0;
+    while(written < size){
+        ssize_t ret = write(fd, buffer + written, size - written);
+        if(ret < 0){
+            if(errno == EINTR){
+                continue;
+            }
+            return -1;
+        }
+        if(ret == 0){
+            return -1;
+        }
+        written += static_cast<size_t>(ret);
+    }
+    return 0;
+}
+
+int WriteRecordSequenceFile(const char *path, uint64_t next_id)
+{
+    char temp_path[PATH_MAX] = {0};
+    int path_len = snprintf(temp_path, sizeof(temp_path), "%s.tmp", path);
+    if((path_len < 0) || ((size_t)path_len >= sizeof(temp_path))){
+        return -1;
+    }
+
+    int fd = open(temp_path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+    if(fd < 0){
+        log("open record sequence temp file failed: %s errno:%d", temp_path, errno);
+        return -1;
+    }
+
+    char buffer[64] = {0};
+    int length = snprintf(buffer, sizeof(buffer), "RSEQ1 %llu\n",
+                          static_cast<unsigned long long>(next_id));
+    int ret = 0;
+    if((length < 0) || ((size_t)length >= sizeof(buffer))){
+        ret = -1;
+    }else if(WriteAll(fd, buffer, static_cast<size_t>(length)) != 0){
+        ret = -1;
+    }else if(fsync(fd) != 0){
+        ret = -1;
+    }
+
+    if(close(fd) != 0){
+        ret = -1;
+    }
+    if((ret == 0) && (rename(temp_path, path) != 0)){
+        log("rename record sequence file failed: %s -> %s errno:%d",
+            temp_path, path, errno);
+        ret = -1;
+    }
+    if(ret != 0){
+        unlink(temp_path);
+    }
+    return ret;
+}
+
+int RemoveTree(const char *path)
+{
+    struct stat info;
+    if(lstat(path, &info) != 0){
+        return (errno == ENOENT) ? 0 : -1;
+    }
+
+    if(!S_ISDIR(info.st_mode)){
+        return unlink(path);
+    }
+
+    DIR *dir = opendir(path);
+    if(dir == NULL){
+        return -1;
+    }
+
+    int ret = 0;
+    struct dirent *entry = NULL;
+    while((entry = readdir(dir)) != NULL){
+        if((strcmp(entry->d_name, ".") == 0) || (strcmp(entry->d_name, "..") == 0)){
+            continue;
+        }
+
+        char child[PATH_MAX] = {0};
+        int len = snprintf(child, sizeof(child), "%s/%s", path, entry->d_name);
+        if((len < 0) || ((size_t)len >= sizeof(child)) || (RemoveTree(child) != 0)){
+            ret = -1;
+            break;
+        }
+    }
+    closedir(dir);
+
+    if((ret == 0) && (rmdir(path) != 0)){
+        ret = -1;
+    }
+    return ret;
+}
+
+int ClearDirectoryContents(const char *path)
+{
+    DIR *dir = opendir(path);
+    if(dir == NULL){
+        return -1;
+    }
+
+    int ret = 0;
+    struct dirent *entry = NULL;
+    while((entry = readdir(dir)) != NULL){
+        if((strcmp(entry->d_name, ".") == 0) || (strcmp(entry->d_name, "..") == 0)){
+            continue;
+        }
+
+        char child[PATH_MAX] = {0};
+        int len = snprintf(child, sizeof(child), "%s/%s", path, entry->d_name);
+        if((len < 0) || ((size_t)len >= sizeof(child)) || (RemoveTree(child) != 0)){
+            log("remove record path failed: %s errno:%d", child, errno);
+            ret = -1;
+            break;
+        }
+    }
+    closedir(dir);
+    return ret;
+}
+
+int DirectoryIsEmpty(const char *path, bool *is_empty)
+{
+    DIR *dir = opendir(path);
+    if(dir == NULL){
+        return -1;
+    }
+
+    *is_empty = true;
+    struct dirent *entry = NULL;
+    while((entry = readdir(dir)) != NULL){
+        if((strcmp(entry->d_name, ".") != 0) && (strcmp(entry->d_name, "..") != 0)){
+            *is_empty = false;
+            break;
+        }
+    }
+    closedir(dir);
+    return 0;
+}
+
+int RemoveBdStateFiles()
+{
+    const char *files[] = {
+        APP_CONFIG_DIR "bd_save.raw",
+        APP_CONFIG_DIR "bd_save_back.raw",
+    };
+    int ret = 0;
+    for(size_t i = 0; i < (sizeof(files) / sizeof(files[0])); ++i){
+        if((unlink(files[i]) != 0) && (errno != ENOENT)){
+            log("remove bd state file failed: %s errno:%d", files[i], errno);
+            ret = -1;
+        }
+    }
+    return ret;
+}
+
+} // namespace
+
 IMPLEMENT_SINGLETON(ModeManager)
 
 ModeManager::ModeManager(){
     init_done_=false;
     send_socket_ = nullptr;preview_socket_ = nullptr;
+    storage_operation_mutex_.Init();
 }
 ModeManager::~ModeManager(){
     /* no */
 }
+
+int ModeManager::LoadRecordSequence()
+{
+    uint64_t persisted_next = 0;
+    bool has_persisted = ReadRecordSequenceFile(kRecordSequenceFile, &persisted_next);
+    if(!has_persisted){
+        has_persisted = ReadRecordSequenceFile(kRecordSequenceBackup, &persisted_next);
+        if(has_persisted){
+            log("record sequence primary file invalid, use backup");
+        }
+    }
+
+    uint64_t max_record_id = 0;
+    int scan_ret = ScanMaxRecordId(FILESYSTEM_ROOT, &max_record_id);
+    if(scan_ret != 0){
+        log("scan record directories failed: %s errno:%d", FILESYSTEM_ROOT, errno);
+    }
+
+    uint64_t next_id = 1;
+    if(max_record_id >= kMaxRecordId){
+        next_id = kMaxNextRecordId;
+    }else if(max_record_id > 0){
+        next_id = max_record_id + 1;
+    }
+
+    if(has_persisted && (persisted_next > next_id)){
+        next_id = persisted_next;
+    }
+
+    next_record_id_ = next_id;
+    log("record sequence loaded: next_record_id:%llu max_record_id:%llu persisted:%d",
+        static_cast<unsigned long long>(next_record_id_),
+        static_cast<unsigned long long>(max_record_id),
+        has_persisted ? 1 : 0);
+    return OK;
+}
+
+int ModeManager::SaveRecordSequence(uint64_t next_id)
+{
+    if((next_id == 0) || (next_id > kMaxNextRecordId)){
+        log("invalid next record id: %llu", static_cast<unsigned long long>(next_id));
+        return -1;
+    }
+
+    if(WriteRecordSequenceFile(kRecordSequenceFile, next_id) != 0){
+        return -1;
+    }
+    if(WriteRecordSequenceFile(kRecordSequenceBackup, next_id) != 0){
+        log("write record sequence backup failed, primary is valid");
+    }
+    sync();
+    return 0;
+}
+
+int ModeManager::ReserveNextRecordId(uint64_t *record_id)
+{
+    if((record_id == NULL) || (next_record_id_ > kMaxRecordId)){
+        log("record sequence exhausted: next_record_id:%llu",
+            static_cast<unsigned long long>(next_record_id_));
+        return -1;
+    }
+
+    uint64_t reserved_id = next_record_id_;
+    uint64_t following_id = reserved_id + 1;
+    if(SaveRecordSequence(following_id) != 0){
+        log("reserve record id failed: %llu",
+            static_cast<unsigned long long>(reserved_id));
+        return -1;
+    }
+
+    next_record_id_ = following_id;
+    *record_id = reserved_id;
+    return 0;
+}
+
+int ModeManager::ResetRecordSequence()
+{
+    if(SaveRecordSequence(1) != 0){
+        log("reset record sequence failed");
+        return -1;
+    }
+
+    next_record_id_ = 1;
+    log("record sequence reset: next_record_id:1");
+    return 0;
+}
+
 int ModeManager::Init(){
     if(init_done_)return 0;
     int ret = 0;
@@ -88,6 +446,7 @@ int ModeManager::Init(){
     if(ret != 0){
         log("init filesystem error \n");
     }
+    LoadRecordSequence();
     bd_map = (unsigned char *)malloc(BD_COUNT);
     sleep(2);
 /* 6.name ruler init */
@@ -194,6 +553,7 @@ int ModeManager::execCmdUseGetline(const char *cmd, char *result_buf)
 }
 
 int ModeManager::CreateFile(int type,char *path){
+    MutexScopedLocker storage_locker(storage_operation_mutex_);
     /* path 路径是否需要做限制判断？ */
     if((memcmp(path,FILESYSTEM_ROOT,20) != 0) && (strlen(path)>21)){
         log("path is not filesystem root path");
@@ -217,6 +577,7 @@ int ModeManager::CreateFile(int type,char *path){
 }
 
 int ModeManager::DeleteFile(int type,char *path){
+    MutexScopedLocker storage_locker(storage_operation_mutex_);
     /* path 路径是否需要做限制判断？ */
     if((memcmp(path,FILESYSTEM_ROOT,sizeof(FILESYSTEM_ROOT)-1) != 0) && (strlen(path)>10)){
         log("path is not filesystem root path: %s",path);
@@ -261,6 +622,7 @@ int ModeManager::DeleteFile(int type,char *path){
 }
 
 int ModeManager::RenameFile(int type,char *old_path,char *newpath){
+    MutexScopedLocker storage_locker(storage_operation_mutex_);
     /* path 路径是否需要做限制判断？ */
     if((memcmp(old_path,FILESYSTEM_ROOT,20) != 0) && (strlen(old_path)>21)){
         log("path is not filesystem root path");
@@ -277,11 +639,23 @@ int ModeManager::RenameFile(int type,char *old_path,char *newpath){
 }
 
 int ModeManager::GetFileList(){
+    MutexScopedLocker storage_locker(storage_operation_mutex_);
     write_dirent_struct_file(FILESYSTEM_ROOT,BD_COUNT);
     return 0;
 }
 
 int ModeManager::StartRecord(int channel,char *file_path){
+    MutexScopedLocker storage_locker(storage_operation_mutex_);
+    if(file_path == NULL){
+        log("StartRecord file_path is NULL");
+        return -1;
+    }
+    const size_t root_len = strlen(FILESYSTEM_ROOT);
+    if((strncmp(file_path, FILESYSTEM_ROOT, root_len) != 0) ||
+       ((file_path[root_len] != '\0') && (file_path[root_len] != '/'))){
+        log("StartRecord file_path is outside filesystem root:%s", file_path);
+        return -1;
+    }
     if(((port_state_ & RECORD_WORK) == RECORD_WORK)
         || ((port_state_ & REPLAY_WORK) == REPLAY_WORK)){
         return -1;
@@ -309,8 +683,17 @@ int ModeManager::StartRecord(int channel,char *file_path){
     }
     gettimeofday(&tv , &tz);
     time_t tNow = tv.tv_sec;
-    struct tm* tmNow = localtime(&tNow);
-    int path_len = snprintf(base_temp_path,path_buf_size,"%s%04d_%02d_%02d_%02d_%02d_%02d",file_path,tmNow->tm_year+1900,tmNow->tm_mon+1,tmNow->tm_mday,tmNow->tm_hour+8,tmNow->tm_min,tmNow->tm_sec);
+    struct tm tmNow;
+    if(localtime_r(&tNow, &tmNow) == NULL){
+        log("StartRecord get local time failed");
+        free(base_temp_path);
+        free(record_dir);
+        free(temp_path);
+        return -1;
+    }
+    int path_len = snprintf(base_temp_path,path_buf_size,"%s%04d_%02d_%02d_%02d_%02d_%02d",
+                            file_path,tmNow.tm_year+1900,tmNow.tm_mon+1,tmNow.tm_mday,
+                            tmNow.tm_hour,tmNow.tm_min,tmNow.tm_sec);
     if((path_len < 0) || ((size_t)path_len >= path_buf_size)){
         log("record dir path is too long");
         free(base_temp_path);
@@ -319,36 +702,39 @@ int ModeManager::StartRecord(int channel,char *file_path){
         return -1;
     }
 
-    unsigned int dir_suffix = 0;
-    struct stat dir_stat;
-    while(1){
-        if(dir_suffix == 0){
-            snprintf(record_dir,path_buf_size,"%s",base_temp_path);
-        }else{
-            snprintf(record_dir,path_buf_size,"%s_%u",base_temp_path,dir_suffix);
+    bool dir_created = false;
+    uint64_t record_id = 0;
+    for(int attempt = 0; attempt < 100; ++attempt){
+        if(ReserveNextRecordId(&record_id) != 0){
+            break;
         }
 
-        if(stat(record_dir,&dir_stat) != 0){
-            if(errno == ENOENT){
-                break;
-            }
-            log("stat record dir failed: %s, errno:%d",record_dir,errno);
-            free(base_temp_path);
-            free(record_dir);
-            free(temp_path);
-            return -1;
+        path_len = snprintf(record_dir,path_buf_size,"%s_%010llu",base_temp_path,
+                            static_cast<unsigned long long>(record_id));
+        if((path_len < 0) || ((size_t)path_len >= path_buf_size)){
+            log("record dir path is too long after adding record id");
+            break;
         }
 
-        dir_suffix++;
-        if(dir_suffix >= 10000){
-            log("too many record dirs with same name: %s",base_temp_path);
-            free(base_temp_path);
-            free(record_dir);
-            free(temp_path);
-            return -1;
+        if(mkdir(record_dir,0755) == 0){
+            dir_created = true;
+            break;
         }
+        if(errno != EEXIST){
+            log("mkdir record dir failed: %s errno:%d",record_dir,errno);
+            break;
+        }
+        log("record dir already exists, reserve next id: %s",record_dir);
     }
-    CreateFile(DIR_TYPE,record_dir);
+
+    if(!dir_created){
+        free(base_temp_path);
+        free(record_dir);
+        free(temp_path);
+        return -1;
+    }
+    log("StartRecord create dir:%s record_id:%llu",record_dir,
+        static_cast<unsigned long long>(record_id));
     for(int i=0; i < record_num ; i++){
         write_fd_[i] = -1;
         if((record_channel_>>i)&1){
@@ -389,6 +775,7 @@ int ModeManager::StartRecord(int channel,char *file_path){
 }
 
 int ModeManager::StopRecord(int channel,char *file_path) {
+    MutexScopedLocker storage_locker(storage_operation_mutex_);
     if((port_state_ & RECORD_WORK) != RECORD_WORK){
         log("error port_state_:%d",port_state_);
         return FAIL;
@@ -431,6 +818,7 @@ int ModeManager::Set_Replay_size(int size){
 }
 
 int ModeManager::StartReplay(int channel, char *file_path, unsigned int offset_mb){
+    MutexScopedLocker storage_locker(storage_operation_mutex_);
     /* if(((port_state_ & REPLAY_WORK) ==  REPLAY_WORK)
         || ((port_state_ & RECORD_WORK) ==  RECORD_WORK)){ */
     /* channel 没有使用到 */
@@ -492,6 +880,7 @@ int ModeManager::StartReplay(int channel, char *file_path, unsigned int offset_m
 }
 
 int ModeManager::StartFiberReplay(int channel, char *file_path, unsigned int offset_mb, unsigned int replay_size_mb){
+    MutexScopedLocker storage_locker(storage_operation_mutex_);
     if(port_state_ != NO_WORK){
         log("error port_state_:%d",port_state_);
         return FAIL;
@@ -545,6 +934,7 @@ int ModeManager::StartFiberReplay(int channel, char *file_path, unsigned int off
 }
 
 void ModeManager::StopReplay(int channel){
+    MutexScopedLocker storage_locker(storage_operation_mutex_);
     if((port_state_ & REPLAY_WORK)!= REPLAY_WORK){
         log("error port_state_:%d",port_state_);
         return ;
@@ -566,6 +956,7 @@ int ModeManager::Set_Preview_channel(int channel){
 }
 
 int ModeManager::Start_Preview(){
+    MutexScopedLocker storage_locker(storage_operation_mutex_);
     /* TODO */
     if((port_state_&PREVIEW_WORK) == PREVIEW_WORK){
         log("error port_state_:%d",port_state_);
@@ -590,6 +981,7 @@ int ModeManager::Start_Preview(){
 }
 
 int ModeManager::Stop_Preview(){
+    MutexScopedLocker storage_locker(storage_operation_mutex_);
     if((port_state_&PREVIEW_WORK) != PREVIEW_WORK){
         log("error port_state_:%d",port_state_);
         return -1;
@@ -608,6 +1000,7 @@ int ModeManager::Stop_Preview(){
 }
 
 int ModeManager::Start_Preview_File(char *file_path){
+    MutexScopedLocker storage_locker(storage_operation_mutex_);
     /* if(((port_state_&PREVIEW_WORK) == PREVIEW_WORK)
         || ((port_state_&RECORD_WORK) == RECORD_WORK)
         || ((port_state_&REPLAY_WORK) == REPLAY_WORK)){ */
@@ -636,6 +1029,7 @@ int ModeManager::Start_Preview_File(char *file_path){
 }
 
 int ModeManager::Stop_Preview_File(){
+    MutexScopedLocker storage_locker(storage_operation_mutex_);
     if((port_state_&PREVIEW_WORK) != PREVIEW_WORK){
         log("error port_state_:%d",port_state_);
         return -1;
@@ -657,37 +1051,67 @@ int ModeManager::Stop_Preview_File(){
 }
 
 int ModeManager::Format_NVME(){
-    int ret = -1;
+    MutexScopedLocker storage_locker(storage_operation_mutex_);
     if(port_state_){
         log("The device is running can't format!!!!!!!!!");
-        return -1;
+        return FORMAT_ERR_BUSY;
     }
     for(int i=0;i<4;i++){
         log("start format SSD[%d]",i);
-        ncq_[i]->format_nvm(0);
-        /* SendEvent(event::EVENT_IFNO,event::FORMAT_RATE,"NVME is format %d/5",(i+1)); */
-        /* 通过事件通道上传格式化进度？ */
+        if((ncq_[i] == NULL) || (ncq_[i]->format_nvm(0) != OK)){
+            log("format SSD[%d] failed",i);
+            return FORMAT_ERR_NVME;
+        }
     }
     for(int i=0;i<4;i++){
         log("check format SSD[%d]",i);
-        ncq_[i]->format_nvm_check(0);
+        if(ncq_[i]->format_nvm_check(0) != OK){
+            log("check format SSD[%d] failed",i);
+            return FORMAT_ERR_NVME;
+        }
         SendEvent(event::EVENT_IFNO,event::FORMAT_RATE,"NVME is format %d/5",(i+1));
-        /* 通过事件通道上传格式化进度？ */
     }
-    /* filesystem 重新初始化 */
+
+    /* 先停止旧分配器，再清空全部录制元数据和 BD 状态。 */
     filesystem_deinit();
-    system("./Clean_NVME_Filesystem.sh");
-    sleep(3);
-    ret = filesystem_init(BD_COUNT);
+    if((ClearDirectoryContents(FILESYSTEM_ROOT) != 0) || (RemoveBdStateFiles() != 0)){
+        log("clean record filesystem failed");
+        int recover_ret = filesystem_init(BD_COUNT);
+        if(recover_ret != OK){
+            log("recover filesystem after clean failure failed:%d",recover_ret);
+        }
+        return FORMAT_ERR_CLEAN;
+    }
+    sync();
+
+    bool is_empty = false;
+    if((DirectoryIsEmpty(FILESYSTEM_ROOT, &is_empty) != 0) || !is_empty){
+        log("record directory is not empty after clean");
+        int recover_ret = filesystem_init(BD_COUNT);
+        if(recover_ret != OK){
+            log("recover filesystem after verify failure failed:%d",recover_ret);
+        }
+        return FORMAT_ERR_CLEAN;
+    }
+
+    int ret = filesystem_init(BD_COUNT);
     if(ret != 0){
         log("init filesystem error \n");
+        return FORMAT_ERR_FS_INIT;
     }
+
+    /* 只有格式化、目录清理和文件系统重建全部成功后才允许编号回到 1。 */
+    if(ResetRecordSequence() != 0){
+        return FORMAT_ERR_SEQUENCE;
+    }
+
     SendEvent(event::EVENT_IFNO,event::FORMAT_RATE,"NVME is format 5/5");
 
-    return ret;
+    return OK;
 }
 
 int ModeManager::Set_file_name_prefix_suffix(char *name){
+    MutexScopedLocker storage_locker(storage_operation_mutex_);
     if(name == NULL){
         log("set file name is NULL");
         free(prefix_);

@@ -604,7 +604,7 @@ int NetServer::FiberReplayControl(Request *request)		/* 0x203 ok*/ {
 }
 
 int NetServer::Write_Nvme_Control(Request *request)		/* 0x200 ok*/ {  
-    int ret = 0 ;
+    int ret = -1;
 	ClassRequest Request_t(request);
 	int size = Request_t.GetPayloadSize();
     if( size != request->length ) {
@@ -613,41 +613,43 @@ int NetServer::Write_Nvme_Control(Request *request)		/* 0x200 ok*/ {
     /* logic */
 
     char file_name[512] = {0};int channel = -1,mask = -1;
-    Request_t.GetPayload(&channel, 0, 4);
-    channel = ntohl(channel);
-    Request_t.GetPayload(&mask, 4, 4);
-    mask = ntohl(mask);
-    Request_t.GetPayload(&file_name, 8, size-8);
-    log("channel=0x%x mask=%d filename:%s",channel,mask,file_name);
-    if( mask ) {
-        if( Is_Write_ ){
-            log("This is Start Record=====Record Not Stop=========pre stop.!!!\r\n");
-            ModeManager::GetInstance()->StopRecord(channel,file_name);
+    if((size < 8) || (size > 511)){
+        log("invalid record control payload size:%d",size);
+    }else if((Request_t.GetPayload(&channel, 0, 4) == 0) &&
+             (Request_t.GetPayload(&mask, 4, 4) == 0) &&
+             (Request_t.GetPayload(&file_name, 8, size-8) == 0)){
+        channel = ntohl(channel);
+        mask = ntohl(mask);
+        log("channel=0x%x mask=%d filename:%s",channel,mask,file_name);
+        if( mask ) {
+            if( Is_Write_ ){
+                log("This is Start Record=====Record Not Stop=========pre stop.!!!\r\n");
+                ModeManager::GetInstance()->StopRecord(channel,file_name);
+                Is_Write_ = 0;
+            }
+            if( Is_Read_ ) {
+                log("This is Start Record=====Replay Not Stop=========pre stop.!!!\r\n");
+                ModeManager::GetInstance()->StopReplay(channel);
+                Is_Read_ = 0;
+            }
+            ret = ModeManager::GetInstance()->StartRecord(channel,file_name);
+            Is_Write_ = (ret == 0) ? 1 : 0;
+            /* 测试 */
+            /* ModeManager::GetInstance()->Start_Preview();
+            ModeManager::GetInstance()->Set_Preview_channel(1); */
+        } else {
+            ret = ModeManager::GetInstance()->StopRecord(channel,file_name);
             Is_Write_ = 0;
         }
-        if( Is_Read_ ) {
-            log("This is Start Record=====Replay Not Stop=========pre stop.!!!\r\n");
-            ModeManager::GetInstance()->StopReplay(channel);
-            Is_Read_ = 0;
-        }
-        Is_Write_ = 1;
-        ModeManager::GetInstance()->StartRecord(channel,file_name);
-        /* 测试 */
-        /* ModeManager::GetInstance()->Start_Preview();    
-        ModeManager::GetInstance()->Set_Preview_channel(1); */
-    } else {
-        ModeManager::GetInstance()->StopRecord(channel,file_name);
-        Is_Write_ = 0;
     }
 
     /* response */
 	ClassResponse response(sizeof(int));
 	response.WriteType(request->index);
-	ret = htonl(ret);
-	response.WritePayload(&ret, 0, sizeof(int));
+	int response_value = htonl(ret);
+	response.WritePayload(&response_value, 0, sizeof(int));
 	response.WriteCount(Request_t.GetCount());
-	ret = SendResponse(&response);
-	return ret;
+	return SendResponse(&response);
 }
 
 int NetServer::Read_Nvme_Control(Request *request)		/* 0x201 ok*/ {  
@@ -1001,29 +1003,32 @@ int NetServer::UploadFileList(Request *request)		    /* 0x303 ok*/ {
 }
 
 int NetServer::Format_NVME(Request *request){
-    int ret = 0 ;
+    int ret = -1;
 	ClassRequest Request_t(request);
 	int size = Request_t.GetPayloadSize();
     if( size != request->length ) {
         log("1.Data length not same,opcode = 0x%x !!!!!!",request->index);
     }
     /* logic */
-    unsigned int Mask = 0;
-    Request_t.GetPayload(&Mask, 0, 4);
-    Mask = ntohl(Mask);
-    if(Mask == 0xFFFFFFFF){
-        ModeManager::GetInstance()->Format_NVME();
+    if(size < 4){
+        log("format payload too short, size:%d",size);
     } else {
-        log("Mask num is error : %x",Mask);
+        unsigned int Mask = 0;
+        if(Request_t.GetPayload(&Mask, 0, 4) != 0){
+            log("get format mask failed");
+        } else if(ntohl(Mask) == 0xFFFFFFFF){
+            ret = ModeManager::GetInstance()->Format_NVME();
+        } else {
+            log("Mask num is error : %x",ntohl(Mask));
+        }
     }
     /* response */
 	ClassResponse response(sizeof(int));
 	response.WriteType(request->index);
-	ret = htonl(ret);
-	response.WritePayload(&ret, 0, sizeof(int));
+	int response_value = htonl(ret);
+	response.WritePayload(&response_value, 0, sizeof(int));
 	response.WriteCount(Request_t.GetCount());
-	ret = SendResponse(&response);
-	return ret;
+	return SendResponse(&response);
 }
 
 
